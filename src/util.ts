@@ -113,3 +113,11 @@ export function isBrightRgb(r: number, g: number, b: number): boolean {
 export function isBrightRgbNumber(rgb: number): boolean {
 	return isBrightRgb((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff)
 }
+
+export function entityVariableId(entityId: string): string {
+	return entityId.replace(/[^a-zA-Z0-9_]/g, '_')
+}
+
+export function floatToPercent(v: unknown): number {
+	return Math.round(Math.min(1, Math.max(0, Number(v ?? 0))) * 100)
+}
