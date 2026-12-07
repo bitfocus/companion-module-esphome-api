@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Adapter-driven variable support via `createVariables` / `getVariableValues` on `EntityAdapter` and `getEntityAdapter(entityType)`.
+- **Light** variables: capability-gated `<id>_brightness`, `<id>_color` (hex), `<id>_red`/`_green`/`_blue`, `<id>_color_temp` (mireds), `<id>_color_temp_kelvin`, `<id>_white`, `<id>_cold_white`, `<id>_warm_white`, and `<id>_effect`.
+- **Light** actions: `Flash light` (`light_flash`), `Adjust light brightness (step %)` (`light_brightness_step`), `Adjust light color temperature (step)` (`light_color_temp_step`), and per-entity `Cycle light effect` (`light_effect_cycle_id_<id>`).
+
+- **Light** presets: added a **Color Temp** display preset with live Kelvin readout and `+/-200K` rotary encoder actions.
+
+### Changed
+
+- **Light** actions & presets: added `Turn off at 0%` (default `true`) to `Set light brightness (percentage)`, Kelvin unit support to `Set light color temperature`, optional brightness setting to `Set light color` / `Set light color (RGB)`, `Turn light on` option to `Set light effect`, input clamping (`percentToFloat`), and `+/-5%` rotary encoder actions on Brightness and Color presets.
+
 ## [3.1.0] - 2026-11-26
 
 ### Added

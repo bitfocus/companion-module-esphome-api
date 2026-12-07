@@ -11,12 +11,15 @@ export enum ActionId {
 	FanDirection = 'fan_direction',
 	LightState = 'light_state',
 	LightBrightness = 'light_brightness',
+	LightBrightnessStep = 'light_brightness_step',
 	SwitchState = 'switch_state',
 	LightColorRGB = 'light_color_rgb',
 	LightColor = 'light_color',
 	LightColorTemp = 'light_color_temp',
+	LightColorTempStep = 'light_color_temp_step',
 	LightWhite = 'light_white',
 	LightColdWarmWhite = 'light_cold_warm_white',
+	LightFlash = 'light_flash',
 }
 
 export enum PrefixedActionIds {
@@ -31,6 +34,7 @@ export enum PrefixedActionIds {
 	FanSpeed = 'fan_speed_id_',
 	FanPreset = 'fan_preset_id_',
 	LightEffect = 'light_effect_id_',
+	LightEffectCycle = 'light_effect_cycle_id_',
 	LockCommand = 'lock_command_id_',
 	NumberState = 'number_state_id_',
 	SelectState = 'select_state_id_',
@@ -120,4 +124,8 @@ export function entityVariableId(entityId: string): string {
 
 export function floatToPercent(v: unknown): number {
 	return Math.round(Math.min(1, Math.max(0, Number(v ?? 0))) * 100)
+}
+
+export function percentToFloat(v: unknown): number {
+	return Math.min(1, Math.max(0, Number(v ?? 0) / 100))
 }
