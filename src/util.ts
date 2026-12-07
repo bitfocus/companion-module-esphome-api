@@ -37,6 +37,7 @@ export enum PrefixedActionIds {
 	LightEffectCycle = 'light_effect_cycle_id_',
 	LockCommand = 'lock_command_id_',
 	NumberState = 'number_state_id_',
+	NumberStep = 'number_step_id_',
 	SelectState = 'select_state_id_',
 }
 
