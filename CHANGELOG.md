@@ -16,12 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Number** action: per-entity `Adjust number (step)` (`number_step_id_<id>`) clamped to `[minValue, maxValue]` with step-precision rounding.
 - **Cover** variables: `<id>_open` (boolean), `<id>_operation` (`Idle`/`Opening`/`Closing`), `<id>_position` (`0–100%` when `supportsPosition`), and `<id>_tilt` (`0–100%` when `supportsTilt`).
 - **Cover** actions: `Set cover state (Open/Close/Toggle)` (`cover_state`, stopping if currently moving when `supportsStop`) and `Adjust cover position (step %)` (`cover_position_step`, when `supportsPosition`).
+- **Climate** variables: capability-gated `<id>_action`, `<id>_current_temp`, `<id>_target_temp`, `<id>_target_temp_low`/`_high`, `<id>_current_humidity`, `<id>_target_humidity`, `<id>_fan_mode`, `<id>_preset`, and `<id>_swing_mode`.
+- **Climate** action: per-entity `Adjust target temperature (step)` (`climate_target_temp_step_id_<id>`) clamped to `[visualMinTemperature, visualMaxTemperature]` with step-precision rounding.
 
 ### Changed
 
 - **Light** actions & presets: added `Turn off at 0%` (default `true`) to `Set light brightness (percentage)`, Kelvin unit support to `Set light color temperature`, optional brightness setting to `Set light color` / `Set light color (RGB)`, `Turn light on` option to `Set light effect`, input clamping (`percentToFloat`), and `+/-5%` rotary encoder actions on Brightness and Color presets.
 - **Number** adapter: migrated variables to `EntityAdapter`, clamped `Set number state` to `[minValue, maxValue]`, and added `unitOfMeasurement` + `+/-step` rotary encoder actions to the Number display preset.
 - **Cover** adapter: migrated variables to `EntityAdapter`, gated `Set cover position`, position feedbacks, and the Position preset by `supportsPosition` (with Open/Close presets using `Set cover state` and an upgrade migration for `0`/`1` position actions), clamped `Set cover position`/`Set cover tilt` inputs, shared `floatToPercent`, and added Toggle press + `+/-5%` rotary encoder actions to the Cover Position preset.
+- **Climate** adapter: migrated variables to `EntityAdapter`, clamped target temperature/range/humidity inputs, and added `+/-step` rotary encoder actions to the Thermostat Status preset.
 
 ## [3.1.0] - 2026-11-26
 

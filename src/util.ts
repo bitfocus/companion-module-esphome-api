@@ -27,6 +27,7 @@ export enum ActionId {
 export enum PrefixedActionIds {
 	ClimateMode = 'climate_mode_id_',
 	ClimateTargetTemp = 'climate_target_temp_id_',
+	ClimateTargetTempStep = 'climate_target_temp_step_id_',
 	ClimateTargetTempRange = 'climate_target_temp_range_id_',
 	ClimateFanMode = 'climate_fan_mode_id_',
 	ClimatePreset = 'climate_preset_id_',
@@ -131,4 +132,12 @@ export function floatToPercent(v: unknown): number {
 
 export function percentToFloat(v: unknown): number {
 	return Math.min(1, Math.max(0, Number(v ?? 0) / 100))
+}
+
+export function roundToStep(value: number, step: number): number {
+	if (!Number.isFinite(step) || step <= 0 || Number.isInteger(step)) {
+		return value
+	}
+	const decimals = (step.toString().split('.')[1] ?? '').length
+	return decimals > 0 ? Number(value.toFixed(decimals)) : value
 }

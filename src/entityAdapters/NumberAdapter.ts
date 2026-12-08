@@ -2,16 +2,8 @@ import { CompanionActionDefinitions, CompanionFeedbackDefinitions, combineRgb } 
 import { NumberEntity } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makePresetSection, makeSimplePreset } from './base.js'
-import { PrefixedActionIds, FeedbackId, entityVariableId } from '../util.js'
+import { PrefixedActionIds, FeedbackId, entityVariableId, roundToStep } from '../util.js'
 import { EntityPicker, NumberComparitorPicker, NumberValuePicker, compareNumber } from '../choices.js'
-
-function roundToStep(value: number, step: number): number {
-	if (!Number.isFinite(step) || step <= 0 || Number.isInteger(step)) {
-		return value
-	}
-	const decimals = (step.toString().split('.')[1] ?? '').length
-	return decimals > 0 ? Number(value.toFixed(decimals)) : value
-}
 
 export const NumberAdapter: EntityAdapter<NumberEntity> = {
 	entityType: 'number',
