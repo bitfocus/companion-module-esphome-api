@@ -4,6 +4,8 @@
 
 export enum ActionId {
 	ButtonPush = 'button_push',
+	CoverState = 'cover_state',
+	CoverPositionStep = 'cover_position_step',
 	CoverStop = 'cover_stop',
 	CoverTilt = 'cover_tilt',
 	FanState = 'fan_state',

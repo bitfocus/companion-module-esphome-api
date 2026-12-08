@@ -2,9 +2,22 @@ import { CompanionActionDefinitions, CompanionFeedbackDefinitions, combineRgb } 
 import { CoverEntity, CoverOperation } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makeLayeredFeedback, makeLayeredIconPreset, makePresetSection } from './base.js'
-import { ActionId, PrefixedActionIds, FeedbackId } from '../util.js'
+import { ActionId, PrefixedActionIds, FeedbackId, entityVariableId, floatToPercent, percentToFloat } from '../util.js'
 import { EntityPicker, NumberComparitorPicker, NumberValuePicker, compareNumber } from '../choices.js'
-import { entityVariableId } from '../variables.js'
+
+const COVER_OPERATION_LABELS: Record<number, string> = {
+	[CoverOperation.IDLE]: 'Idle',
+	[CoverOperation.IS_OPENING]: 'Opening',
+	[CoverOperation.IS_CLOSING]: 'Closing',
+}
+
+function isCoverOpen(event: Record<string, unknown>): boolean {
+	return event.position !== undefined ? Number(event.position) > 0 : Boolean(event.isOpen)
+}
+
+function clamp01(v: unknown): number {
+	return Math.min(1, Math.max(0, Number(v ?? 0)))
+}
 
 const COVER_DEVICE_CLASS_ICONS: Record<string, { open: string; close: string }> = {
 	awning: { open: 'awning', close: 'awning-outline' },
@@ -24,6 +37,42 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 		return typeof instance === 'object' && instance !== null && (instance as any).type === 'cover'
 	},
 
+	createVariables: (entity) => {
+		const varId = entityVariableId(entity.id)
+		const label = entity.name || entity.id
+		const defs: Record<string, { name: string }> = {
+			[varId]: { name: label },
+			[`${varId}_open`]: { name: `${label} Open` },
+			[`${varId}_operation`]: { name: `${label} Operation` },
+		}
+		if (entity.supportsPosition) {
+			defs[`${varId}_position`] = { name: `${label} Position (%)` }
+		}
+		if (entity.supportsTilt) {
+			defs[`${varId}_tilt`] = { name: `${label} Tilt (%)` }
+		}
+		return defs
+	},
+
+	getVariableValues: (entity, event) => {
+		const varId = entityVariableId(entity.id)
+		const op = Number(event.currentOperation ?? CoverOperation.IDLE)
+		const values: Record<string, boolean | number | string> = {
+			[`${varId}_open`]: isCoverOpen(event),
+			[`${varId}_operation`]: COVER_OPERATION_LABELS[op] ?? String(op),
+		}
+		if (event.position !== undefined && Number.isFinite(Number(event.position))) {
+			values[varId] = Number(event.position)
+			if (entity.supportsPosition) {
+				values[`${varId}_position`] = floatToPercent(event.position)
+			}
+		}
+		if (entity.supportsTilt && event.tilt !== undefined && Number.isFinite(Number(event.tilt))) {
+			values[`${varId}_tilt`] = floatToPercent(event.tilt)
+		}
+		return values
+	},
+
 	getFeedbackIds: (): string[] => [
 		FeedbackId.CoverOpen,
 		FeedbackId.CoverPosition,
@@ -35,10 +84,11 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 	createActions: (client: EsphomeWrapper): CompanionActionDefinitions => {
 		const actions: CompanionActionDefinitions = {}
 		const covers = client.getEntities('cover')
+		const positionCovers = covers.filter((c) => Boolean((c as unknown as CoverEntity).supportsPosition))
 		const stopCovers = covers.filter((c) => Boolean((c as unknown as CoverEntity).supportsStop))
 		const tiltCovers = covers.filter((c) => Boolean((c as unknown as CoverEntity).supportsTilt))
 
-		for (const coverEntity of covers) {
+		for (const coverEntity of positionCovers) {
 			actions[PrefixedActionIds.CoverPosition + coverEntity.id] = {
 				name: `${coverEntity.name || coverEntity.id}: Set cover position`,
 				options: [
@@ -54,7 +104,73 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 					},
 				],
 				callback: (evt): void => {
-					client.command(coverEntity.id, { position: Number(evt.options.value) })
+					client.command(coverEntity.id, { position: clamp01(evt.options.value) })
+				},
+			}
+		}
+
+		if (covers.length) {
+			actions[ActionId.CoverState] = {
+				name: 'Set cover state (Open/Close/Toggle)',
+				options: [
+					EntityPicker(covers),
+					{
+						type: 'dropdown',
+						label: 'Action',
+						id: 'state',
+						default: 'toggle',
+						choices: [
+							{ id: 'open', label: 'Open' },
+							{ id: 'close', label: 'Close' },
+							{ id: 'toggle', label: 'Toggle (Stop if moving)' },
+						],
+					},
+				],
+				callback: (evt): void => {
+					const entityId = evt.options.entity_id as string
+					const state = evt.options.state
+					if (state === 'open') {
+						client.command(entityId, { position: 1 })
+						return
+					}
+					if (state === 'close') {
+						client.command(entityId, { position: 0 })
+						return
+					}
+					const entity = covers.find((c) => c.id === entityId) as unknown as CoverEntity | undefined
+					const latest = client.latest(entityId)
+					const op = Number(latest?.currentOperation ?? CoverOperation.IDLE)
+					if (entity?.supportsStop && (op === CoverOperation.IS_OPENING || op === CoverOperation.IS_CLOSING)) {
+						client.command(entityId, { stop: true })
+						return
+					}
+					const open = latest ? isCoverOpen(latest) : false
+					client.command(entityId, { position: open ? 0 : 1 })
+				},
+			}
+		}
+
+		if (positionCovers.length) {
+			actions[ActionId.CoverPositionStep] = {
+				name: 'Adjust cover position (step %)',
+				options: [
+					EntityPicker(positionCovers),
+					{
+						type: 'number',
+						label: 'Position Change (%)',
+						id: 'delta',
+						default: 10,
+						min: -100,
+						max: 100,
+						step: 1,
+					},
+				],
+				callback: (evt): void => {
+					const entityId = evt.options.entity_id as string
+					const latest = client.latest(entityId)
+					const currentPct = latest?.position !== undefined ? floatToPercent(latest.position) : 0
+					const nextPct = Math.min(100, Math.max(0, currentPct + Number(evt.options.delta ?? 0)))
+					client.command(entityId, { position: percentToFloat(nextPct) })
 				},
 			}
 		}
@@ -86,7 +202,7 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 					},
 				],
 				callback: (evt): void => {
-					client.command(evt.options.entity_id as string, { tilt: Number(evt.options.tilt) })
+					client.command(evt.options.entity_id as string, { tilt: clamp01(evt.options.tilt) })
 				},
 			}
 		}
@@ -97,6 +213,7 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 	createFeedbacks: (client: EsphomeWrapper): CompanionFeedbackDefinitions => {
 		const feedbacks: CompanionFeedbackDefinitions = {}
 		const covers = client.getEntities('cover')
+		const positionCovers = covers.filter((c) => Boolean((c as unknown as CoverEntity).supportsPosition))
 		if (covers.length) {
 			feedbacks[FeedbackId.CoverOpen] = {
 				type: 'boolean',
@@ -118,34 +235,7 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 				callback: (feedback): boolean => {
 					const event = client.latest(feedback.options.entity_id as string)
 					if (!event) return false
-					const isOpen = event.position !== undefined ? event.position > 0 : Boolean(event.isOpen)
-					return isOpen === Boolean(feedback.options.open)
-				},
-			}
-
-			feedbacks[FeedbackId.CoverPosition] = {
-				type: 'value',
-				name: 'Cover position (%)',
-				description: 'Outputs the current cover position percentage (0-100)',
-				options: [EntityPicker(covers)],
-				callback: (feedback): number => {
-					const event = client.latest(feedback.options.entity_id as string)
-					if (!event) return 0
-					return Math.round(Math.min(1, Math.max(0, Number(event.position ?? 0))) * 100)
-				},
-			}
-
-			feedbacks[FeedbackId.CoverPositionCompare] = {
-				type: 'boolean',
-				name: 'Change from cover position (%)',
-				description: 'True when the cover position percentage (0-100) matches the rule',
-				options: [EntityPicker(covers), NumberComparitorPicker(), NumberValuePicker()],
-				defaultStyle: { color: combineRgb(0, 0, 0), bgcolor: combineRgb(0, 255, 0) },
-				callback: (feedback): boolean => {
-					const event = client.latest(feedback.options.entity_id as string)
-					if (!event || event.position === undefined) return false
-					const pct = Math.round(Math.min(1, Math.max(0, Number(event.position))) * 100)
-					return compareNumber(feedback.options.value, feedback.options.comparitor, pct)
+					return isCoverOpen(event) === Boolean(feedback.options.open)
 				},
 			}
 
@@ -178,6 +268,33 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 				},
 			}
 		}
+		if (positionCovers.length) {
+			feedbacks[FeedbackId.CoverPosition] = {
+				type: 'value',
+				name: 'Cover position (%)',
+				description: 'Outputs the current cover position percentage (0-100)',
+				options: [EntityPicker(positionCovers)],
+				callback: (feedback): number => {
+					const event = client.latest(feedback.options.entity_id as string)
+					if (!event) return 0
+					return floatToPercent(event.position)
+				},
+			}
+
+			feedbacks[FeedbackId.CoverPositionCompare] = {
+				type: 'boolean',
+				name: 'Change from cover position (%)',
+				description: 'True when the cover position percentage (0-100) matches the rule',
+				options: [EntityPicker(positionCovers), NumberComparitorPicker(), NumberValuePicker()],
+				defaultStyle: { color: combineRgb(0, 0, 0), bgcolor: combineRgb(0, 255, 0) },
+				callback: (feedback): boolean => {
+					const event = client.latest(feedback.options.entity_id as string)
+					if (!event || event.position === undefined) return false
+					const pct = floatToPercent(event.position)
+					return compareNumber(feedback.options.value, feedback.options.comparitor, pct)
+				},
+			}
+		}
 		const tiltCovers = covers.filter((c) => Boolean((c as unknown as CoverEntity).supportsTilt))
 		if (tiltCovers.length) {
 			feedbacks[FeedbackId.CoverTilt] = {
@@ -188,7 +305,7 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 				callback: (feedback): number => {
 					const event = client.latest(feedback.options.entity_id as string)
 					if (!event || event.tilt === undefined) return 0
-					return Math.round(Math.min(1, Math.max(0, Number(event.tilt))) * 100)
+					return floatToPercent(event.tilt)
 				},
 			}
 		}
@@ -215,7 +332,7 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 				text: `${label}\nOpen`,
 				icon: openIcon,
 				steps: [
-					{ down: [{ actionId: PrefixedActionIds.CoverPosition + coverEntity.id, options: { value: 1 } }], up: [] },
+					{ down: [{ actionId: ActionId.CoverState, options: { entity_id: coverEntity.id, state: 'open' } }], up: [] },
 				],
 				feedbacks: [
 					makeLayeredFeedback({
@@ -239,7 +356,7 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 				text: `${label}\nClose`,
 				icon: closeIcon,
 				steps: [
-					{ down: [{ actionId: PrefixedActionIds.CoverPosition + coverEntity.id, options: { value: 0 } }], up: [] },
+					{ down: [{ actionId: ActionId.CoverState, options: { entity_id: coverEntity.id, state: 'close' } }], up: [] },
 				],
 				feedbacks: [
 					makeLayeredFeedback({
@@ -283,45 +400,59 @@ export const CoverAdapter: EntityAdapter<CoverEntity> = {
 				ids.push(stopId)
 			}
 
-			const posId = `preset_${varId}_position`
-			presets[posId] = makeLayeredIconPreset({
-				name: `${label} Position`,
-				text: `${label}\n$(local:cover_position)%`,
-				icon: closeIcon,
-				gauge: {
-					value: { isExpression: true, value: '$(local:cover_position)' },
-					min: 0,
-					max: 100,
-				},
-				feedbacks: [
-					makeLayeredFeedback({
-						feedbackId: FeedbackId.CoverOpen,
-						options: { entity_id: coverEntity.id, open: true },
-						icon: openIcon,
-					}),
-					makeLayeredFeedback({
-						feedbackId: FeedbackId.CoverOperation,
-						options: { entity_id: coverEntity.id, operation: CoverOperation.IS_OPENING },
-						bgcolor: combineRgb(255, 191, 0),
-						icon: 'arrow-up',
-					}),
-					makeLayeredFeedback({
-						feedbackId: FeedbackId.CoverOperation,
-						options: { entity_id: coverEntity.id, operation: CoverOperation.IS_CLOSING },
-						bgcolor: combineRgb(255, 191, 0),
-						icon: 'arrow-down',
-					}),
-				],
-				localVariables: [
-					{
-						variableType: 'feedback',
-						variableName: 'cover_position',
-						feedbackId: FeedbackId.CoverPosition,
-						options: { entity_id: coverEntity.id },
+			if (coverEntity.supportsPosition) {
+				const posId = `preset_${varId}_position`
+				presets[posId] = makeLayeredIconPreset({
+					name: `${label} Position`,
+					text: `${label}\n$(local:cover_position)%`,
+					icon: closeIcon,
+					gauge: {
+						value: { isExpression: true, value: '$(local:cover_position)' },
+						min: 0,
+						max: 100,
 					},
-				],
-			})
-			ids.push(posId)
+					steps: [
+						{
+							down: [{ actionId: ActionId.CoverState, options: { entity_id: coverEntity.id, state: 'toggle' } }],
+							up: [],
+							rotate_left: [
+								{ actionId: ActionId.CoverPositionStep, options: { entity_id: coverEntity.id, delta: -5 } },
+							],
+							rotate_right: [
+								{ actionId: ActionId.CoverPositionStep, options: { entity_id: coverEntity.id, delta: 5 } },
+							],
+						},
+					],
+					feedbacks: [
+						makeLayeredFeedback({
+							feedbackId: FeedbackId.CoverOpen,
+							options: { entity_id: coverEntity.id, open: true },
+							icon: openIcon,
+						}),
+						makeLayeredFeedback({
+							feedbackId: FeedbackId.CoverOperation,
+							options: { entity_id: coverEntity.id, operation: CoverOperation.IS_OPENING },
+							bgcolor: combineRgb(255, 191, 0),
+							icon: 'arrow-up',
+						}),
+						makeLayeredFeedback({
+							feedbackId: FeedbackId.CoverOperation,
+							options: { entity_id: coverEntity.id, operation: CoverOperation.IS_CLOSING },
+							bgcolor: combineRgb(255, 191, 0),
+							icon: 'arrow-down',
+						}),
+					],
+					localVariables: [
+						{
+							variableType: 'feedback',
+							variableName: 'cover_position',
+							feedbackId: FeedbackId.CoverPosition,
+							options: { entity_id: coverEntity.id },
+						},
+					],
+				})
+				ids.push(posId)
+			}
 		}
 		return { sections: makePresetSection('covers', 'Covers', ids), presets }
 	},

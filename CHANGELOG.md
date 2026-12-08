@@ -14,11 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Light** actions: `Flash light` (`light_flash`), `Adjust light brightness (step %)` (`light_brightness_step`), `Adjust light color temperature (step)` (`light_color_temp_step`), and per-entity `Cycle light effect` (`light_effect_cycle_id_<id>`).
 - **Light** presets: added a **Color Temp** display preset with live Kelvin readout and `+/-200K` rotary encoder actions.
 - **Number** action: per-entity `Adjust number (step)` (`number_step_id_<id>`) clamped to `[minValue, maxValue]` with step-precision rounding.
+- **Cover** variables: `<id>_open` (boolean), `<id>_operation` (`Idle`/`Opening`/`Closing`), `<id>_position` (`0–100%` when `supportsPosition`), and `<id>_tilt` (`0–100%` when `supportsTilt`).
+- **Cover** actions: `Set cover state (Open/Close/Toggle)` (`cover_state`, stopping if currently moving when `supportsStop`) and `Adjust cover position (step %)` (`cover_position_step`, when `supportsPosition`).
 
 ### Changed
 
 - **Light** actions & presets: added `Turn off at 0%` (default `true`) to `Set light brightness (percentage)`, Kelvin unit support to `Set light color temperature`, optional brightness setting to `Set light color` / `Set light color (RGB)`, `Turn light on` option to `Set light effect`, input clamping (`percentToFloat`), and `+/-5%` rotary encoder actions on Brightness and Color presets.
 - **Number** adapter: migrated variables to `EntityAdapter`, clamped `Set number state` to `[minValue, maxValue]`, and added `unitOfMeasurement` + `+/-step` rotary encoder actions to the Number display preset.
+- **Cover** adapter: migrated variables to `EntityAdapter`, gated `Set cover position`, position feedbacks, and the Position preset by `supportsPosition` (with Open/Close presets using `Set cover state` and an upgrade migration for `0`/`1` position actions), clamped `Set cover position`/`Set cover tilt` inputs, shared `floatToPercent`, and added Toggle press + `+/-5%` rotary encoder actions to the Cover Position preset.
 
 ## [3.1.0] - 2026-11-26
 
