@@ -29,6 +29,7 @@ export enum PrefixedActionIds {
 	ClimateTargetTemp = 'climate_target_temp_id_',
 	ClimateTargetTempStep = 'climate_target_temp_step_id_',
 	ClimateTargetTempRange = 'climate_target_temp_range_id_',
+	ClimateTargetTempRangeStep = 'climate_target_temp_range_step_id_',
 	ClimateFanMode = 'climate_fan_mode_id_',
 	ClimatePreset = 'climate_preset_id_',
 	ClimateSwingMode = 'climate_swing_mode_id_',

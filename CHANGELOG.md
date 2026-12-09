@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cover** variables: `<id>_open` (boolean), `<id>_operation` (`Idle`/`Opening`/`Closing`), `<id>_position` (`0–100%` when `supportsPosition`), and `<id>_tilt` (`0–100%` when `supportsTilt`).
 - **Cover** actions: `Set cover state (Open/Close/Toggle)` (`cover_state`, stopping if currently moving when `supportsStop`) and `Adjust cover position (step %)` (`cover_position_step`, when `supportsPosition`).
 - **Climate** variables: capability-gated `<id>_action`, `<id>_current_temp`, `<id>_target_temp`, `<id>_target_temp_low`/`_high`, `<id>_current_humidity`, `<id>_target_humidity`, `<id>_fan_mode`, `<id>_preset`, and `<id>_swing_mode`.
-- **Climate** action: per-entity `Adjust target temperature (step)` (`climate_target_temp_step_id_<id>`) clamped to `[visualMinTemperature, visualMaxTemperature]` with step-precision rounding.
+- **Climate** action: per-entity `Adjust target temperature (step)` (`climate_target_temp_step_id_<id>`) and `Adjust target temperature range (step)` (`climate_target_temp_range_step_id_<id>`, supporting `low`, `high`, or `both`) clamped to `[visualMinTemperature, visualMaxTemperature]` with step-precision rounding.
+- **Climate** presets: added two-step Low/High rotary toggle on the Thermostat Status preset and dedicated **Target Low** / **Target High** rotary presets for two-point thermostats (`supportsTwoPointTargetTemperature`).
 
 ### Changed
 

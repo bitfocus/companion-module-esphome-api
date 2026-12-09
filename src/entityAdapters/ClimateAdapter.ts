@@ -254,6 +254,58 @@ export const ClimateAdapter: EntityAdapter<ClimateEntity> = {
 						})
 					},
 				}
+
+				actions[PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id] = {
+					name: `${labelPrefix}: Adjust target temperature range (step)`,
+					options: [
+						{
+							type: 'dropdown',
+							label: 'Target',
+							id: 'target',
+							default: 'both',
+							choices: [
+								{ id: 'low', label: 'Low Temperature' },
+								{ id: 'high', label: 'High Temperature' },
+								{ id: 'both', label: 'Both (Shift Range)' },
+							],
+						},
+						{
+							type: 'number',
+							label: 'Temperature Change (+/-)',
+							id: 'delta',
+							default: stepTemp,
+							min: -(maxTemp - minTemp),
+							max: maxTemp - minTemp,
+							step: stepTemp,
+						},
+					],
+					callback: (evt): void => {
+						const latest = client.latest(climateEntity.id)
+						const rawLow = Number(latest?.targetTemperatureLow)
+						const rawHigh = Number(latest?.targetTemperatureHigh)
+						const currentLow = latest?.targetTemperatureLow !== undefined && Number.isFinite(rawLow) ? rawLow : minTemp
+						const currentHigh =
+							latest?.targetTemperatureHigh !== undefined && Number.isFinite(rawHigh) ? rawHigh : maxTemp
+						const delta = Number(evt.options.delta ?? 0)
+						if (!Number.isFinite(delta)) return
+
+						let nextLow = currentLow
+						let nextHigh = currentHigh
+						if (evt.options.target === 'low') {
+							nextLow = roundToStep(Math.min(currentHigh, Math.max(minTemp, currentLow + delta)), stepTemp)
+						} else if (evt.options.target === 'high') {
+							nextHigh = roundToStep(Math.min(maxTemp, Math.max(currentLow, currentHigh + delta)), stepTemp)
+						} else {
+							nextLow = roundToStep(Math.min(maxTemp, Math.max(minTemp, currentLow + delta)), stepTemp)
+							nextHigh = roundToStep(Math.min(maxTemp, Math.max(nextLow, currentHigh + delta)), stepTemp)
+						}
+
+						client.command(climateEntity.id, {
+							targetTemperatureLow: nextLow,
+							targetTemperatureHigh: nextHigh,
+						})
+					},
+				}
 			}
 
 			const fanModes = climateEntity.supportedFanModes ?? []
@@ -760,36 +812,178 @@ export const ClimateAdapter: EntityAdapter<ClimateEntity> = {
 
 			const stepTemp = Number((climateEntity.visualTargetTemperatureStep ?? 0.5).toFixed(2)) || 0.5
 			const statusId = `preset_${varId}_status`
+			const statusSteps: LayeredPreset['steps'] = climateEntity.supportsTwoPointTargetTemperature
+				? [
+						{
+							name: 'Adjust Low',
+							down: [],
+							up: [],
+							rotate_left: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'low', delta: -stepTemp },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'low', delta: stepTemp },
+								},
+							],
+						},
+						{
+							name: 'Adjust High',
+							down: [],
+							up: [],
+							rotate_left: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'high', delta: -stepTemp },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'high', delta: stepTemp },
+								},
+							],
+						},
+					]
+				: !climateEntity.requiresTwoPointTargetTemperature
+					? [
+							{
+								down: [],
+								up: [],
+								rotate_left: [
+									{
+										actionId: PrefixedActionIds.ClimateTargetTempStep + climateEntity.id,
+										options: { delta: -stepTemp },
+									},
+								],
+								rotate_right: [
+									{
+										actionId: PrefixedActionIds.ClimateTargetTempStep + climateEntity.id,
+										options: { delta: stepTemp },
+									},
+								],
+							},
+						]
+					: []
+
+			const twoPointStatusFeedbacks: LayeredFeedback[] = climateEntity.supportsTwoPointTargetTemperature
+				? [
+						{
+							feedbackId: 'internal:buttonCurrentStep',
+							options: { step: 1 },
+							styleOverrides: [
+								{
+									elementId: 'label',
+									elementProperty: 'text',
+									override: [
+										...statusLines.slice(0, -1),
+										'▸$(local:climate_target_low)° ↔ $(local:climate_target_high)°',
+									].join('\n'),
+								},
+							],
+						},
+						{
+							feedbackId: 'internal:buttonCurrentStep',
+							options: { step: 2 },
+							styleOverrides: [
+								{
+									elementId: 'label',
+									elementProperty: 'text',
+									override: [
+										...statusLines.slice(0, -1),
+										'$(local:climate_target_low)° ↔ ▸$(local:climate_target_high)°',
+									].join('\n'),
+								},
+							],
+						},
+					]
+				: []
+
 			presets[statusId] = makeLayeredIconPreset({
 				name: `${entityLabel} Status`,
 				text: statusText,
 				icon: 'thermostat',
-				...(!climateEntity.requiresTwoPointTargetTemperature
-					? {
-							steps: [
-								{
-									down: [],
-									up: [],
-									rotate_left: [
-										{
-											actionId: PrefixedActionIds.ClimateTargetTempStep + climateEntity.id,
-											options: { delta: -stepTemp },
-										},
-									],
-									rotate_right: [
-										{
-											actionId: PrefixedActionIds.ClimateTargetTempStep + climateEntity.id,
-											options: { delta: stepTemp },
-										},
-									],
-								},
-							],
-						}
-					: {}),
-				feedbacks: statusFeedbacks,
+				...(statusSteps.length > 0 ? { steps: statusSteps } : {}),
+				feedbacks: [...statusFeedbacks, ...twoPointStatusFeedbacks],
 				localVariables,
 			})
 			ids.push(statusId)
+
+			if (climateEntity.supportsTwoPointTargetTemperature) {
+				const lowId = `preset_${varId}_target_low`
+				presets[lowId] = makeLayeredIconPreset({
+					name: `${entityLabel} Target Low`,
+					text: `${entityLabel}\nLow: $(local:climate_target_low)°`,
+					icon: 'thermostat',
+					steps: [
+						{
+							down: [],
+							up: [],
+							rotate_left: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'low', delta: -stepTemp },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'low', delta: stepTemp },
+								},
+							],
+						},
+					],
+					feedbacks: statusFeedbacks,
+					localVariables: [
+						{
+							variableType: 'feedback',
+							variableName: 'climate_target_low',
+							feedbackId: FeedbackId.ClimateTargetTempLow,
+							options: { entity_id: climateEntity.id },
+						},
+					],
+				})
+
+				const highId = `preset_${varId}_target_high`
+				presets[highId] = makeLayeredIconPreset({
+					name: `${entityLabel} Target High`,
+					text: `${entityLabel}\nHigh: $(local:climate_target_high)°`,
+					icon: 'thermostat',
+					steps: [
+						{
+							down: [],
+							up: [],
+							rotate_left: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'high', delta: -stepTemp },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: PrefixedActionIds.ClimateTargetTempRangeStep + climateEntity.id,
+									options: { target: 'high', delta: stepTemp },
+								},
+							],
+						},
+					],
+					feedbacks: statusFeedbacks,
+					localVariables: [
+						{
+							variableType: 'feedback',
+							variableName: 'climate_target_high',
+							feedbackId: FeedbackId.ClimateTargetTempHigh,
+							options: { entity_id: climateEntity.id },
+						},
+					],
+				})
+
+				ids.push(lowId, highId)
+			}
 
 			// ================================================================
 			// Mode Presets
