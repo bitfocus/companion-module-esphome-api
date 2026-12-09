@@ -3,9 +3,8 @@ import { SensorEntity } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makeLayeredIconPreset, makePresetSection } from './base.js'
 import { getMdiIconPng64 } from '../icons.js'
-import { FeedbackId } from '../util.js'
+import { FeedbackId, entityVariableId } from '../util.js'
 import { EntityPicker, NumberComparitorPicker, NumberValuePicker, compareNumber } from '../choices.js'
-import { entityVariableId } from '../variables.js'
 
 const SENSOR_DEVICE_CLASS_ICONS: Record<string, string> = {
 	apparent_power: 'flash',
@@ -49,6 +48,20 @@ export const SensorAdapter: EntityAdapter<SensorEntity> = {
 
 	is: (instance: unknown): instance is SensorEntity => {
 		return typeof instance === 'object' && instance !== null && (instance as any).type === 'sensor'
+	},
+
+	createVariables: (entity) => ({
+		[entityVariableId(entity.id)]: { name: entity.name || entity.id },
+	}),
+
+	getVariableValues: (entity, event) => {
+		if (event.state === undefined) return {}
+		const num = Number(event.state)
+		if (Number.isNaN(num)) {
+			return typeof event.state === 'string' ? { [entityVariableId(entity.id)]: event.state } : {}
+		}
+		const decimals = typeof entity.accuracyDecimals === 'number' ? entity.accuracyDecimals : 0
+		return { [entityVariableId(entity.id)]: decimals >= 0 ? Number(num.toFixed(decimals)) : num }
 	},
 
 	getFeedbackIds: (): string[] => [FeedbackId.SensorState, FeedbackId.SensorValue],

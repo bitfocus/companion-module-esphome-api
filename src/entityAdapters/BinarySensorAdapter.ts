@@ -10,9 +10,8 @@ import {
 	makePresetSection,
 } from './base.js'
 import { getMdiIconPng64 } from '../icons.js'
-import { FeedbackId } from '../util.js'
+import { FeedbackId, entityVariableId } from '../util.js'
 import { EntityPicker, OnOffPicker } from '../choices.js'
-import { entityVariableId } from '../variables.js'
 
 const ACTIVITY_DEVICE_CLASSES = new Set([
 	'light',
@@ -134,6 +133,14 @@ export const BinarySensorAdapter: EntityAdapter<BinarySensorEntity> = {
 	is: (instance: unknown): instance is BinarySensorEntity => {
 		return typeof instance === 'object' && instance !== null && (instance as any).type === 'binary_sensor'
 	},
+
+	createVariables: (entity) => ({
+		[entityVariableId(entity.id)]: { name: entity.name || entity.id },
+	}),
+
+	getVariableValues: (entity, event) => ({
+		[entityVariableId(entity.id)]: Boolean(event.state),
+	}),
 
 	getFeedbackIds: (): string[] => [FeedbackId.BinarySensorState],
 
