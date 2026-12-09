@@ -36,6 +36,7 @@ export enum PrefixedActionIds {
 	ClimateTargetHumidity = 'climate_target_humidity_id_',
 	CoverPosition = 'cover_position_id_',
 	FanSpeed = 'fan_speed_id_',
+	FanSpeedStep = 'fan_speed_step_id_',
 	FanPreset = 'fan_preset_id_',
 	LightEffect = 'light_effect_id_',
 	LightEffectCycle = 'light_effect_cycle_id_',

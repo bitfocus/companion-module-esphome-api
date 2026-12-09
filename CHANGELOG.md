@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Climate** variables: capability-gated `<id>_action`, `<id>_current_temp`, `<id>_target_temp`, `<id>_target_temp_low`/`_high`, `<id>_current_humidity`, `<id>_target_humidity`, `<id>_fan_mode`, `<id>_preset`, and `<id>_swing_mode`.
 - **Climate** action: per-entity `Adjust target temperature (step)` (`climate_target_temp_step_id_<id>`) and `Adjust target temperature range (step)` (`climate_target_temp_range_step_id_<id>`, supporting `low`, `high`, or `both`) clamped to `[visualMinTemperature, visualMaxTemperature]` with step-precision rounding.
 - **Climate** presets: added two-step Low/High rotary toggle on the Thermostat Status preset and dedicated **Target Low** / **Target High** rotary presets for two-point thermostats (`supportsTwoPointTargetTemperature`).
+- **Fan** variables: capability-gated `<id>_speed`, `<id>_oscillating`, `<id>_direction`, and `<id>_preset`.
+- **Fan** action: per-entity `Adjust fan speed (step)` (`fan_speed_step_id_<id>`) clamped to `[0, supportedSpeedCount]` with `Turn off at 0` option.
 
 ### Changed
 
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Number** adapter: migrated variables to `EntityAdapter`, clamped `Set number state` to `[minValue, maxValue]`, and added `unitOfMeasurement` + `+/-step` rotary encoder actions to the Number display preset.
 - **Cover** adapter: migrated variables to `EntityAdapter`, gated `Set cover position`, position feedbacks, and the Position preset by `supportsPosition` (with Open/Close presets using `Set cover state` and an upgrade migration for `0`/`1` position actions), clamped `Set cover position`/`Set cover tilt` inputs, shared `floatToPercent`, and added Toggle press + `+/-5%` rotary encoder actions to the Cover Position preset.
 - **Climate** adapter: migrated variables to `EntityAdapter`, clamped target temperature/range/humidity inputs, and added `+/-step` rotary encoder actions to the Thermostat Status preset.
+- **Fan** adapter: migrated variables to `EntityAdapter`, clamped `Set fan speed` to `[1, supportedSpeedCount]`, and added `+/-1` rotary encoder actions to the Fan Speed preset.
 
 ## [3.1.0] - 2026-11-26
 
