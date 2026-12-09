@@ -44,6 +44,7 @@ export enum PrefixedActionIds {
 	NumberState = 'number_state_id_',
 	NumberStep = 'number_step_id_',
 	SelectState = 'select_state_id_',
+	SelectCycle = 'select_cycle_id_',
 }
 
 // ============================================================================
