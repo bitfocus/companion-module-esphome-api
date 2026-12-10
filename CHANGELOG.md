@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fan** variables: capability-gated `<id>_speed`, `<id>_oscillating`, `<id>_direction`, and `<id>_preset`.
 - **Fan** action: per-entity `Adjust fan speed (step)` (`fan_speed_step_id_<id>`) clamped to `[0, supportedSpeedCount]` with `Turn off at 0` option.
 - **Select** action & preset: per-entity `Cycle select option` (`select_cycle_id_<id>`) with Next/Previous direction and wrap-around, plus a **Select Cycle** display/rotary preset.
+- **Lock** variable & preset: `<id>_locked` boolean variable and a **Toggle** layered icon preset.
 
 ### Changed
 
@@ -31,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Climate** adapter: migrated variables to `EntityAdapter`, clamped target temperature/range/humidity inputs, and added `+/-step` rotary encoder actions to the Thermostat Status preset.
 - **Fan** adapter: migrated variables to `EntityAdapter`, clamped `Set fan speed` to `[1, supportedSpeedCount]`, and added `+/-1` rotary encoder actions to the Fan Speed preset.
 - **Select** adapter: migrated variables to `EntityAdapter`.
+- **Lock** adapter: migrated variables to `EntityAdapter`, added `Toggle` to `Set lock state`, and enabled `useVariables` on the PIN `Code` input.
 
 ## [3.1.0] - 2026-11-26
 

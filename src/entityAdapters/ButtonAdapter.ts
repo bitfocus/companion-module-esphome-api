@@ -2,9 +2,8 @@ import { CompanionActionDefinitions, CompanionFeedbackDefinitions } from '@compa
 import { ButtonEntity } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makePresetSection, makeSimplePreset } from './base.js'
-import { ActionId } from '../util.js'
+import { ActionId, entityVariableId } from '../util.js'
 import { EntityPicker } from '../choices.js'
-import { entityVariableId } from '../variables.js'
 
 export const ButtonAdapter: EntityAdapter<ButtonEntity> = {
 	entityType: 'button',
