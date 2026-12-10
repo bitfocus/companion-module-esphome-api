@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Adapter-driven variable support via `createVariables` / `getVariableValues` on `EntityAdapter` and `getEntityAdapter(entityType)`.
+- **Light** variables: capability-gated `<id>_brightness`, `<id>_color` (hex), `<id>_red`/`_green`/`_blue`, `<id>_color_temp` (mireds), `<id>_color_temp_kelvin`, `<id>_white`, `<id>_cold_white`, `<id>_warm_white`, and `<id>_effect`.
+- **Light** actions: `Flash light` (`light_flash`), `Adjust light brightness (step %)` (`light_brightness_step`), `Adjust light color temperature (step)` (`light_color_temp_step`), and per-entity `Cycle light effect` (`light_effect_cycle_id_<id>`).
+- **Light** presets: added a **Color Temp** display preset with live Kelvin readout and `+/-200K` rotary encoder actions.
+- **Number** action: per-entity `Adjust number (step)` (`number_step_id_<id>`) clamped to `[minValue, maxValue]` with step-precision rounding.
+- **Cover** variables: `<id>_open` (boolean), `<id>_operation` (`Idle`/`Opening`/`Closing`), `<id>_position` (`0–100%` when `supportsPosition`), and `<id>_tilt` (`0–100%` when `supportsTilt`).
+- **Cover** actions: `Set cover state (Open/Close/Toggle)` (`cover_state`, stopping if currently moving when `supportsStop`) and `Adjust cover position (step %)` (`cover_position_step`, when `supportsPosition`).
+- **Climate** variables: capability-gated `<id>_action`, `<id>_current_temp`, `<id>_target_temp`, `<id>_target_temp_low`/`_high`, `<id>_current_humidity`, `<id>_target_humidity`, `<id>_fan_mode`, `<id>_preset`, and `<id>_swing_mode`.
+- **Climate** action: per-entity `Adjust target temperature (step)` (`climate_target_temp_step_id_<id>`) and `Adjust target temperature range (step)` (`climate_target_temp_range_step_id_<id>`, supporting `low`, `high`, or `both`) clamped to `[visualMinTemperature, visualMaxTemperature]` with step-precision rounding.
+- **Climate** presets: added two-step Low/High rotary toggle on the Thermostat Status preset and dedicated **Target Low** / **Target High** rotary presets for two-point thermostats (`supportsTwoPointTargetTemperature`).
+- **Fan** variables: capability-gated `<id>_speed`, `<id>_oscillating`, `<id>_direction`, and `<id>_preset`.
+- **Fan** action: per-entity `Adjust fan speed (step)` (`fan_speed_step_id_<id>`) clamped to `[0, supportedSpeedCount]` with `Turn off at 0` option.
+- **Select** action & preset: per-entity `Cycle select option` (`select_cycle_id_<id>`) with Next/Previous direction and wrap-around, plus a **Select Cycle** display/rotary preset.
+- **Lock** variable & preset: `<id>_locked` boolean variable and a **Toggle** layered icon preset.
+
+### Changed
+
+- **Light** actions & presets: added `Turn off at 0%` (default `true`) to `Set light brightness (percentage)`, Kelvin unit support to `Set light color temperature`, optional brightness setting to `Set light color` / `Set light color (RGB)`, `Turn light on` option to `Set light effect`, input clamping (`percentToFloat`), and `+/-5%` rotary encoder actions on Brightness and Color presets.
+- **Number** adapter: migrated variables to `EntityAdapter`, clamped `Set number state` to `[minValue, maxValue]`, and added `unitOfMeasurement` + `+/-step` rotary encoder actions to the Number display preset.
+- **Cover** adapter: migrated variables to `EntityAdapter`, gated `Set cover position`, position feedbacks, and the Position preset by `supportsPosition` (with Open/Close presets using `Set cover state` and an upgrade migration for `0`/`1` position actions), clamped `Set cover position`/`Set cover tilt` inputs, shared `floatToPercent`, and added Toggle press + `+/-5%` rotary encoder actions to the Cover Position preset.
+- **Climate** adapter: migrated variables to `EntityAdapter`, clamped target temperature/range/humidity inputs, and added `+/-step` rotary encoder actions to the Thermostat Status preset.
+- **Fan** adapter: migrated variables to `EntityAdapter`, clamped `Set fan speed` to `[1, supportedSpeedCount]`, and added `+/-1` rotary encoder actions to the Fan Speed preset.
+- **Select** adapter: migrated variables to `EntityAdapter`.
+- **Lock** adapter: migrated variables to `EntityAdapter`, added `Toggle` to `Set lock state`, and enabled `useVariables` on the PIN `Code` input.
+
 ## [3.1.0] - 2026-11-26
 
 ### Added

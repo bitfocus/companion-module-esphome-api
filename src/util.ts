@@ -4,6 +4,8 @@
 
 export enum ActionId {
 	ButtonPush = 'button_push',
+	CoverState = 'cover_state',
+	CoverPositionStep = 'cover_position_step',
 	CoverStop = 'cover_stop',
 	CoverTilt = 'cover_tilt',
 	FanState = 'fan_state',
@@ -11,29 +13,38 @@ export enum ActionId {
 	FanDirection = 'fan_direction',
 	LightState = 'light_state',
 	LightBrightness = 'light_brightness',
+	LightBrightnessStep = 'light_brightness_step',
 	SwitchState = 'switch_state',
 	LightColorRGB = 'light_color_rgb',
 	LightColor = 'light_color',
 	LightColorTemp = 'light_color_temp',
+	LightColorTempStep = 'light_color_temp_step',
 	LightWhite = 'light_white',
 	LightColdWarmWhite = 'light_cold_warm_white',
+	LightFlash = 'light_flash',
 }
 
 export enum PrefixedActionIds {
 	ClimateMode = 'climate_mode_id_',
 	ClimateTargetTemp = 'climate_target_temp_id_',
+	ClimateTargetTempStep = 'climate_target_temp_step_id_',
 	ClimateTargetTempRange = 'climate_target_temp_range_id_',
+	ClimateTargetTempRangeStep = 'climate_target_temp_range_step_id_',
 	ClimateFanMode = 'climate_fan_mode_id_',
 	ClimatePreset = 'climate_preset_id_',
 	ClimateSwingMode = 'climate_swing_mode_id_',
 	ClimateTargetHumidity = 'climate_target_humidity_id_',
 	CoverPosition = 'cover_position_id_',
 	FanSpeed = 'fan_speed_id_',
+	FanSpeedStep = 'fan_speed_step_id_',
 	FanPreset = 'fan_preset_id_',
 	LightEffect = 'light_effect_id_',
+	LightEffectCycle = 'light_effect_cycle_id_',
 	LockCommand = 'lock_command_id_',
 	NumberState = 'number_state_id_',
+	NumberStep = 'number_step_id_',
 	SelectState = 'select_state_id_',
+	SelectCycle = 'select_cycle_id_',
 }
 
 // ============================================================================
@@ -112,4 +123,24 @@ export function isBrightRgb(r: number, g: number, b: number): boolean {
 
 export function isBrightRgbNumber(rgb: number): boolean {
 	return isBrightRgb((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff)
+}
+
+export function entityVariableId(entityId: string): string {
+	return entityId.replace(/[^a-zA-Z0-9_]/g, '_')
+}
+
+export function floatToPercent(v: unknown): number {
+	return Math.round(Math.min(1, Math.max(0, Number(v ?? 0))) * 100)
+}
+
+export function percentToFloat(v: unknown): number {
+	return Math.min(1, Math.max(0, Number(v ?? 0) / 100))
+}
+
+export function roundToStep(value: number, step: number): number {
+	if (!Number.isFinite(step) || step <= 0 || Number.isInteger(step)) {
+		return value
+	}
+	const decimals = (step.toString().split('.')[1] ?? '').length
+	return decimals > 0 ? Number(value.toFixed(decimals)) : value
 }

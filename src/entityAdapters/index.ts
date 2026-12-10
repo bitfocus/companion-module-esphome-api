@@ -1,3 +1,4 @@
+import type { EntityAdapter } from './base.js'
 import { BinarySensorAdapter } from './BinarySensorAdapter.js'
 import { ButtonAdapter } from './ButtonAdapter.js'
 import { ClimateAdapter } from './ClimateAdapter.js'
@@ -25,3 +26,11 @@ export const EntityAdapters = {
 	Switch: SwitchAdapter,
 	TextSensor: TextSensorAdapter,
 } as const
+
+const adapterByType = new Map<string, EntityAdapter<any>>(
+	Object.values(EntityAdapters).map((adapter) => [adapter.entityType, adapter]),
+)
+
+export function getEntityAdapter(entityType: string): EntityAdapter<any> | undefined {
+	return adapterByType.get(entityType)
+}

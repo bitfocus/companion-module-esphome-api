@@ -2,7 +2,7 @@ import { CompanionActionDefinitions, CompanionFeedbackDefinitions, combineRgb } 
 import { FanDirection, FanEntity } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makeLayeredFeedback, makeLayeredIconPreset, makePresetSection } from './base.js'
-import { ActionId, FeedbackId, OnOffToggle, PrefixedActionIds, PrefixedFeedbackIds } from '../util.js'
+import { ActionId, FeedbackId, OnOffToggle, PrefixedActionIds, PrefixedFeedbackIds, entityVariableId } from '../util.js'
 import {
 	EntityPicker,
 	NumberComparitor,
@@ -12,13 +12,57 @@ import {
 	OnOffPicker,
 	compareNumber,
 } from '../choices.js'
-import { entityVariableId } from '../variables.js'
 
 export const FanAdapter: EntityAdapter<FanEntity> = {
 	entityType: 'fan',
 
 	is: (instance: unknown): instance is FanEntity => {
 		return typeof instance === 'object' && instance !== null && (instance as any).type === 'fan'
+	},
+
+	createVariables: (entity) => {
+		const varId = entityVariableId(entity.id)
+		const label = entity.name || entity.id
+		const defs: Record<string, { name: string }> = {
+			[varId]: { name: label },
+		}
+		if (entity.supportsSpeed) {
+			defs[`${varId}_speed`] = { name: `${label} Speed` }
+		}
+		if (entity.supportsOscillation) {
+			defs[`${varId}_oscillating`] = { name: `${label} Oscillating` }
+		}
+		if (entity.supportsDirection) {
+			defs[`${varId}_direction`] = { name: `${label} Direction` }
+		}
+		const presetModes = (entity as { supportedPresetModes?: string[] }).supportedPresetModes
+		if (presetModes && presetModes.length > 0) {
+			defs[`${varId}_preset`] = { name: `${label} Preset` }
+		}
+		return defs
+	},
+
+	getVariableValues: (entity, event) => {
+		const varId = entityVariableId(entity.id)
+		const isOn = Boolean(event.state)
+		const values: Record<string, boolean | number | string> = {
+			[varId]: isOn,
+		}
+		if (entity.supportsSpeed) {
+			values[`${varId}_speed`] = isOn ? Number(event.speedLevel ?? 0) : 0
+		}
+		if (entity.supportsOscillation) {
+			values[`${varId}_oscillating`] = Boolean(event.oscillating)
+		}
+		if (entity.supportsDirection) {
+			values[`${varId}_direction`] =
+				Number(event.direction ?? FanDirection.FORWARD) === FanDirection.REVERSE ? 'Reverse' : 'Forward'
+		}
+		const presetModes = (entity as { supportedPresetModes?: string[] }).supportedPresetModes
+		if (presetModes && presetModes.length > 0) {
+			values[`${varId}_preset`] = typeof event.presetMode === 'string' ? event.presetMode : ''
+		}
+		return values
 	},
 
 	getFeedbackIds: (entityId: string): string[] => [
@@ -73,7 +117,39 @@ export const FanAdapter: EntityAdapter<FanEntity> = {
 						},
 					],
 					callback: (evt): void => {
-						client.command(fanEntity.id, { state: true, speedLevel: Number(evt.options.speedLevel) })
+						const speed = Math.min(maxSpeed, Math.max(1, Math.round(Number(evt.options.speedLevel ?? 1))))
+						client.command(fanEntity.id, { state: true, speedLevel: speed })
+					},
+				}
+
+				actions[PrefixedActionIds.FanSpeedStep + fanEntity.id] = {
+					name: `${fanEntity.name || fanEntity.id}: Adjust fan speed (step)`,
+					options: [
+						{
+							type: 'number',
+							label: 'Speed Change (+/-)',
+							id: 'delta',
+							default: 1,
+							min: -maxSpeed,
+							max: maxSpeed,
+							step: 1,
+						},
+						{
+							type: 'checkbox',
+							label: 'Turn off at 0',
+							id: 'turnOffAtZero',
+							default: true,
+						},
+					],
+					callback: (evt): void => {
+						const latest = client.latest(fanEntity.id)
+						const current = latest && latest.state ? Number(latest.speedLevel ?? 0) : 0
+						const next = Math.min(maxSpeed, Math.max(0, Math.round(current + Number(evt.options.delta ?? 0))))
+						if (next <= 0 && Boolean(evt.options.turnOffAtZero)) {
+							client.command(fanEntity.id, { state: false })
+							return
+						}
+						client.command(fanEntity.id, { state: true, speedLevel: Math.max(1, next) })
 					},
 				}
 			}
@@ -334,17 +410,39 @@ export const FanAdapter: EntityAdapter<FanEntity> = {
 					}
 				}
 
-				const speedSteps: Array<{ down: Array<{ actionId: string; options: Record<string, any> }>; up: never[] }> = []
+				const rotateLeft = [
+					{ actionId: PrefixedActionIds.FanSpeedStep + fanEntity.id, options: { delta: -1, turnOffAtZero: true } },
+				]
+				const rotateRight = [
+					{ actionId: PrefixedActionIds.FanSpeedStep + fanEntity.id, options: { delta: 1, turnOffAtZero: true } },
+				]
+				const speedSteps: Array<{
+					down: Array<{ actionId: string; options: Record<string, any> }>
+					up: never[]
+					rotate_left: Array<{ actionId: string; options: Record<string, any> }>
+					rotate_right: Array<{ actionId: string; options: Record<string, any> }>
+				}> = []
 				if (maxSpeed > 0 && maxSpeed <= 5) {
 					for (let level = 1; level <= maxSpeed; level++) {
 						speedSteps.push({
 							down: [{ actionId: PrefixedActionIds.FanSpeed + fanEntity.id, options: { speedLevel: level } }],
 							up: [],
+							rotate_left: rotateLeft,
+							rotate_right: rotateRight,
 						})
 					}
 					speedSteps.push({
 						down: [{ actionId: ActionId.FanState, options: { entity_id: fanEntity.id, state: OnOffToggle.Off } }],
 						up: [],
+						rotate_left: rotateLeft,
+						rotate_right: rotateRight,
+					})
+				} else {
+					speedSteps.push({
+						down: [{ actionId: ActionId.FanState, options: { entity_id: fanEntity.id, state: OnOffToggle.Toggle } }],
+						up: [],
+						rotate_left: rotateLeft,
+						rotate_right: rotateRight,
 					})
 				}
 

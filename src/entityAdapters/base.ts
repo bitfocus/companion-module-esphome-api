@@ -8,12 +8,14 @@ import {
 	type CompanionPresetDefinitions,
 	type CompanionPresetFeedbackStyleOverride,
 	type CompanionPresetSection,
+	type CompanionVariableDefinitions,
 	type ExpressionOrValue,
 } from '@companion-module/base'
 import { getMdiIconPng64, type IconVariant } from '../icons.js'
 import { isBrightRgbNumber } from '../util.js'
 import type { EsphomeWrapper } from '../esphomeWrapper.js'
 import type { ModuleSchema } from '../main.js'
+import type { VariablesSchema } from '../variables.js'
 
 // ============================================================================
 // Preset Types
@@ -300,4 +302,6 @@ export interface EntityAdapter<T> {
 	createFeedbacks(client: EsphomeWrapper): CompanionFeedbackDefinitions
 	getFeedbackIds?(entityId: string): string[]
 	createPresets?(client: EsphomeWrapper, connLabel: string): AdapterPresets
+	createVariables?(entity: T & { id: string }): CompanionVariableDefinitions<VariablesSchema>
+	getVariableValues?(entity: T & { id: string }, event: Record<string, unknown>): Partial<VariablesSchema>
 }

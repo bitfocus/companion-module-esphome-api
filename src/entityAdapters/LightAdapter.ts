@@ -2,7 +2,17 @@ import { CompanionActionDefinitions, CompanionFeedbackDefinitions, combineRgb } 
 import { ColorMode, LightEntity } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makeLayeredFeedback, makeLayeredIconPreset, makePresetSection } from './base.js'
-import { ActionId, FeedbackId, OnOffToggle, PrefixedActionIds, PrefixedFeedbackIds, isBrightRgb } from '../util.js'
+import {
+	ActionId,
+	FeedbackId,
+	OnOffToggle,
+	PrefixedActionIds,
+	PrefixedFeedbackIds,
+	entityVariableId,
+	floatToPercent,
+	isBrightRgb,
+	percentToFloat,
+} from '../util.js'
 import {
 	EntityPicker,
 	NumberComparitor,
@@ -12,7 +22,6 @@ import {
 	OnOffTogglePicker,
 	compareNumber,
 } from '../choices.js'
-import { entityVariableId } from '../variables.js'
 
 const COLOR_MODE_BRIGHTNESS_BIT = 2
 const COLOR_MODE_WHITE_BIT = 4
@@ -44,6 +53,11 @@ function supportsColdWarmWhite(entity: unknown): boolean {
 
 function supportsRgb(entity: unknown): boolean {
 	return hasColorModeBit(entity, COLOR_MODE_RGB_BIT)
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+	const toHex = (v: number): string => v.toString(16).padStart(2, '0')
+	return `#${toHex(r)}${toHex(g)}${toHex(b)}`
 }
 
 const transitionOption = {
@@ -124,6 +138,88 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 		return typeof instance === 'object' && instance !== null && (instance as any).type === 'light'
 	},
 
+	createVariables: (entity) => {
+		const varId = entityVariableId(entity.id)
+		const label = entity.name || entity.id
+		const defs: Record<string, { name: string }> = {
+			[varId]: { name: label },
+		}
+
+		if (supportsBrightness(entity)) {
+			defs[`${varId}_brightness`] = { name: `${label} Brightness (%)` }
+		}
+		if (supportsRgb(entity)) {
+			defs[`${varId}_color`] = { name: `${label} Color (Hex)` }
+			defs[`${varId}_red`] = { name: `${label} Red (0-255)` }
+			defs[`${varId}_green`] = { name: `${label} Green (0-255)` }
+			defs[`${varId}_blue`] = { name: `${label} Blue (0-255)` }
+		}
+		if (supportsColorTemp(entity)) {
+			defs[`${varId}_color_temp`] = { name: `${label} Color Temp (Mireds)` }
+			defs[`${varId}_color_temp_kelvin`] = { name: `${label} Color Temp (Kelvin)` }
+		}
+		if (supportsWhite(entity)) {
+			defs[`${varId}_white`] = { name: `${label} White (%)` }
+		}
+		if (supportsColdWarmWhite(entity)) {
+			defs[`${varId}_cold_white`] = { name: `${label} Cold White (%)` }
+			defs[`${varId}_warm_white`] = { name: `${label} Warm White (%)` }
+		}
+		if (entity.effects && entity.effects.length > 0) {
+			defs[`${varId}_effect`] = { name: `${label} Effect` }
+		}
+
+		return defs
+	},
+
+	getVariableValues: (entity, event) => {
+		const varId = entityVariableId(entity.id)
+		const isOn = Boolean(event.state)
+		const values: Record<string, boolean | number | string> = {
+			[varId]: isOn,
+		}
+
+		if (supportsBrightness(entity)) {
+			values[`${varId}_brightness`] = isOn ? floatToPercent(event.brightness ?? 1) : 0
+		}
+		if (supportsRgb(entity)) {
+			if (isOn) {
+				const { r, g, b } = getEffectiveRgb255(event)
+				values[`${varId}_color`] = rgbToHex(r, g, b)
+				values[`${varId}_red`] = r
+				values[`${varId}_green`] = g
+				values[`${varId}_blue`] = b
+			} else {
+				values[`${varId}_color`] = '#000000'
+				values[`${varId}_red`] = 0
+				values[`${varId}_green`] = 0
+				values[`${varId}_blue`] = 0
+			}
+		}
+		if (supportsColorTemp(entity)) {
+			const mireds = Number(event.colorTemperature)
+			if (isOn && Number.isFinite(mireds) && mireds > 0) {
+				values[`${varId}_color_temp`] = Math.round(mireds)
+				values[`${varId}_color_temp_kelvin`] = Math.round(1_000_000 / mireds)
+			} else {
+				values[`${varId}_color_temp`] = 0
+				values[`${varId}_color_temp_kelvin`] = 0
+			}
+		}
+		if (supportsWhite(entity)) {
+			values[`${varId}_white`] = isOn && event.white !== undefined ? floatToPercent(event.white) : 0
+		}
+		if (supportsColdWarmWhite(entity)) {
+			values[`${varId}_cold_white`] = isOn && event.coldWhite !== undefined ? floatToPercent(event.coldWhite) : 0
+			values[`${varId}_warm_white`] = isOn && event.warmWhite !== undefined ? floatToPercent(event.warmWhite) : 0
+		}
+		if (entity.effects && entity.effects.length > 0) {
+			values[`${varId}_effect`] = isOn && typeof event.effect === 'string' ? event.effect : ''
+		}
+
+		return values
+	},
+
 	getFeedbackIds: (entityId: string): string[] => [
 		FeedbackId.LightState,
 		FeedbackId.LightBrightness,
@@ -162,6 +258,27 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 					client.command(entityId, withTransition({ state: nextState }, evt.options.transition))
 				},
 			}
+
+			// Flash action (duration in seconds)
+			actions[ActionId.LightFlash] = {
+				name: 'Flash light',
+				options: [
+					EntityPicker(lights),
+					{
+						type: 'number',
+						label: 'Flash Length (s)',
+						id: 'flashLength',
+						default: 2,
+						min: 1,
+						max: 3600,
+						step: 1,
+					},
+				],
+				callback: (evt): void => {
+					const flashLength = Math.max(1, Math.round(Number(evt.options.flashLength ?? 2)))
+					client.command(evt.options.entity_id as string, { state: true, flashLength })
+				},
+			}
 		}
 
 		if (brightnessLights.length) {
@@ -171,15 +288,70 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 				options: [
 					EntityPicker(brightnessLights),
 					{ type: 'number', label: 'Brightness (%)', id: 'brightness', default: 50, min: 0, max: 100, step: 1 },
+					{
+						type: 'checkbox',
+						label: 'Turn off at 0%',
+						id: 'turnOffAtZero',
+						default: true,
+					},
 					transitionOption,
 				],
 				callback: (evt): void => {
+					const pct = Math.min(100, Math.max(0, Number(evt.options.brightness)))
+					if (pct <= 0 && Boolean(evt.options.turnOffAtZero)) {
+						client.command(evt.options.entity_id as string, withTransition({ state: false }, evt.options.transition))
+						return
+					}
 					client.command(
 						evt.options.entity_id as string,
 						withTransition(
 							{
 								state: true,
-								brightness: Number(evt.options.brightness) / 100,
+								brightness: percentToFloat(pct),
+							},
+							evt.options.transition,
+						),
+					)
+				},
+			}
+
+			// Relative brightness step action (+/- %)
+			actions[ActionId.LightBrightnessStep] = {
+				name: 'Adjust light brightness (step %)',
+				options: [
+					EntityPicker(brightnessLights),
+					{
+						type: 'number',
+						label: 'Brightness Change (%)',
+						id: 'delta',
+						default: 10,
+						min: -100,
+						max: 100,
+						step: 1,
+					},
+					{
+						type: 'checkbox',
+						label: 'Turn off at 0%',
+						id: 'turnOffAtZero',
+						default: true,
+					},
+					transitionOption,
+				],
+				callback: (evt): void => {
+					const entityId = evt.options.entity_id as string
+					const latest = client.latest(entityId)
+					const currentPct = latest && latest.state ? floatToPercent(latest.brightness ?? 1) : 0
+					const nextPct = Math.min(100, Math.max(0, currentPct + Number(evt.options.delta ?? 0)))
+					if (nextPct <= 0 && Boolean(evt.options.turnOffAtZero)) {
+						client.command(entityId, withTransition({ state: false }, evt.options.transition))
+						return
+					}
+					client.command(
+						entityId,
+						withTransition(
+							{
+								state: true,
+								brightness: percentToFloat(nextPct),
 							},
 							evt.options.transition,
 						),
@@ -189,27 +361,41 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 		}
 
 		if (rgbLights.length) {
+			const clampByteToFloat = (v: unknown): number => Math.min(1, Math.max(0, Number(v ?? 0) / 255))
+
 			// Color picker action
 			actions[ActionId.LightColor] = {
 				name: 'Set light color',
 				options: [
 					EntityPicker(rgbLights),
 					{ type: 'colorpicker', label: 'Color', id: 'color', default: combineRgb(255, 255, 255) },
+					{
+						type: 'checkbox',
+						label: 'Set brightness',
+						id: 'setBrightness',
+						default: false,
+						disableAutoExpression: true,
+					},
+					{
+						type: 'number',
+						label: 'Brightness (%)',
+						id: 'brightness',
+						default: 100,
+						min: 0,
+						max: 100,
+						step: 1,
+						isVisibleExpression: '$(options:setBrightness) === true',
+					},
 					transitionOption,
 				],
 				callback: (evt): void => {
 					const rgb = parseColorToRgb(evt.options.color)
 					if (!rgb) return
-					client.command(
-						evt.options.entity_id as string,
-						withTransition(
-							{
-								state: true,
-								rgb,
-							},
-							evt.options.transition,
-						),
-					)
+					const cmd: Record<string, unknown> = { state: true, rgb }
+					if (evt.options.setBrightness) {
+						cmd.brightness = percentToFloat(evt.options.brightness)
+					}
+					client.command(evt.options.entity_id as string, withTransition(cmd, evt.options.transition))
 				},
 			}
 
@@ -221,23 +407,38 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 					{ type: 'number', label: 'Red', id: 'red', default: 128, min: 0, max: 255, step: 1 },
 					{ type: 'number', label: 'Green', id: 'green', default: 128, min: 0, max: 255, step: 1 },
 					{ type: 'number', label: 'Blue', id: 'blue', default: 128, min: 0, max: 255, step: 1 },
+					{
+						type: 'checkbox',
+						label: 'Set brightness',
+						id: 'setBrightness',
+						default: false,
+						disableAutoExpression: true,
+					},
+					{
+						type: 'number',
+						label: 'Brightness (%)',
+						id: 'brightness',
+						default: 100,
+						min: 0,
+						max: 100,
+						step: 1,
+						isVisibleExpression: '$(options:setBrightness) === true',
+					},
 					transitionOption,
 				],
 				callback: (evt): void => {
-					client.command(
-						evt.options.entity_id as string,
-						withTransition(
-							{
-								state: true,
-								rgb: {
-									r: Number(evt.options.red) / 255,
-									g: Number(evt.options.green) / 255,
-									b: Number(evt.options.blue) / 255,
-								},
-							},
-							evt.options.transition,
-						),
-					)
+					const cmd: Record<string, unknown> = {
+						state: true,
+						rgb: {
+							r: clampByteToFloat(evt.options.red),
+							g: clampByteToFloat(evt.options.green),
+							b: clampByteToFloat(evt.options.blue),
+						},
+					}
+					if (evt.options.setBrightness) {
+						cmd.brightness = percentToFloat(evt.options.brightness)
+					}
+					client.command(evt.options.entity_id as string, withTransition(cmd, evt.options.transition))
 				},
 			}
 		}
@@ -246,30 +447,128 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 			const minMireds = Math.min(...colorTempLights.map((l) => (l as unknown as LightEntity).minMireds ?? 153))
 			const maxMireds = Math.max(...colorTempLights.map((l) => (l as unknown as LightEntity).maxMireds ?? 500))
 			const defaultMireds = Math.min(maxMireds, Math.max(minMireds, 370))
+			const minKelvin = Math.round(1_000_000 / maxMireds)
+			const maxKelvin = Math.round(1_000_000 / minMireds)
+			const defaultKelvin = Math.min(maxKelvin, Math.max(minKelvin, Math.round(1_000_000 / defaultMireds)))
+
+			const colorTempUnitOption = {
+				type: 'dropdown' as const,
+				label: 'Unit',
+				id: 'unit',
+				default: 'mireds',
+				disableAutoExpression: true,
+				choices: [
+					{ id: 'mireds', label: 'Mireds' },
+					{ id: 'kelvin', label: 'Kelvin (K)' },
+				],
+			}
+
+			const getEntityMiredBounds = (entityId: string): { min: number; max: number } => {
+				const entity = colorTempLights.find((l) => l.id === entityId) as unknown as LightEntity | undefined
+				return {
+					min: entity?.minMireds ?? minMireds,
+					max: entity?.maxMireds ?? maxMireds,
+				}
+			}
 
 			// Color Temperature action
 			actions[ActionId.LightColorTemp] = {
-				name: 'Set light color temperature (mireds)',
+				name: 'Set light color temperature',
 				options: [
 					EntityPicker(colorTempLights),
+					colorTempUnitOption,
 					{
 						type: 'number',
-						label: 'Color Temperature',
+						label: 'Color Temperature (Mireds)',
 						id: 'colorTemp',
 						default: defaultMireds,
 						min: minMireds,
 						max: maxMireds,
 						step: 1,
+						isVisibleExpression: "$(options:unit) !== 'kelvin'",
+					},
+					{
+						type: 'number',
+						label: 'Color Temperature (Kelvin)',
+						id: 'colorTempKelvin',
+						default: defaultKelvin,
+						min: minKelvin,
+						max: maxKelvin,
+						step: 50,
+						isVisibleExpression: "$(options:unit) === 'kelvin'",
 					},
 					transitionOption,
 				],
 				callback: (evt): void => {
+					const entityId = evt.options.entity_id as string
+					const bounds = getEntityMiredBounds(entityId)
+					let mireds: number
+					if (evt.options.unit === 'kelvin') {
+						const kelvin = Number(evt.options.colorTempKelvin)
+						if (!Number.isFinite(kelvin) || kelvin <= 0) return
+						mireds = Math.round(1_000_000 / kelvin)
+					} else {
+						mireds = Math.round(Number(evt.options.colorTemp))
+					}
+					if (!Number.isFinite(mireds)) return
+					mireds = Math.min(bounds.max, Math.max(bounds.min, mireds))
 					client.command(
-						evt.options.entity_id as string,
+						entityId,
 						withTransition(
 							{
 								state: true,
-								colorTemperature: Number(evt.options.colorTemp),
+								colorTemperature: mireds,
+							},
+							evt.options.transition,
+						),
+					)
+				},
+			}
+
+			// Relative Color Temperature step action
+			actions[ActionId.LightColorTempStep] = {
+				name: 'Adjust light color temperature (step)',
+				options: [
+					EntityPicker(colorTempLights),
+					colorTempUnitOption,
+					{
+						type: 'number',
+						label: 'Change (+/-)',
+						id: 'delta',
+						default: 25,
+						min: -10000,
+						max: 10000,
+						step: 1,
+					},
+					transitionOption,
+				],
+				callback: (evt): void => {
+					const entityId = evt.options.entity_id as string
+					const bounds = getEntityMiredBounds(entityId)
+					const latest = client.latest(entityId)
+					const rawCurrent = Number(latest?.colorTemperature)
+					const currentMireds =
+						Number.isFinite(rawCurrent) && rawCurrent > 0 ? rawCurrent : Math.round((bounds.min + bounds.max) / 2)
+					const delta = Number(evt.options.delta ?? 0)
+
+					let nextMireds: number
+					if (evt.options.unit === 'kelvin') {
+						const currentKelvin = 1_000_000 / currentMireds
+						const entityMinK = Math.round(1_000_000 / bounds.max)
+						const entityMaxK = Math.round(1_000_000 / bounds.min)
+						const nextKelvin = Math.min(entityMaxK, Math.max(entityMinK, currentKelvin + delta))
+						nextMireds = Math.round(1_000_000 / nextKelvin)
+					} else {
+						nextMireds = Math.round(currentMireds + delta)
+					}
+
+					nextMireds = Math.min(bounds.max, Math.max(bounds.min, nextMireds))
+					client.command(
+						entityId,
+						withTransition(
+							{
+								state: true,
+								colorTemperature: nextMireds,
 							},
 							evt.options.transition,
 						),
@@ -292,7 +591,7 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 						withTransition(
 							{
 								state: true,
-								white: Number(evt.options.white) / 100,
+								white: percentToFloat(evt.options.white),
 							},
 							evt.options.transition,
 						),
@@ -316,8 +615,8 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 						withTransition(
 							{
 								state: true,
-								coldWhite: Number(evt.options.coldWhite) / 100,
-								warmWhite: Number(evt.options.warmWhite) / 100,
+								coldWhite: percentToFloat(evt.options.coldWhite),
+								warmWhite: percentToFloat(evt.options.warmWhite),
 							},
 							evt.options.transition,
 						),
@@ -339,9 +638,56 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 							default: effects[0],
 							choices: effects.map((effect) => ({ id: effect, label: effect })),
 						},
+						{
+							type: 'checkbox',
+							label: 'Turn light on',
+							id: 'turnOn',
+							default: true,
+						},
 					],
 					callback: (evt): void => {
-						client.command(entity.id, { state: true, effect: evt.options.effect })
+						const cmd: Record<string, unknown> = { effect: evt.options.effect }
+						if (evt.options.turnOn !== false) {
+							cmd.state = true
+						}
+						client.command(entity.id, cmd)
+					},
+				}
+
+				actions[PrefixedActionIds.LightEffectCycle + entity.id] = {
+					name: `${entity.name || entity.id}: Cycle light effect`,
+					options: [
+						{
+							type: 'dropdown',
+							label: 'Direction',
+							id: 'direction',
+							default: 'next',
+							choices: [
+								{ id: 'next', label: 'Next' },
+								{ id: 'prev', label: 'Previous' },
+							],
+						},
+						{
+							type: 'checkbox',
+							label: 'Wrap around',
+							id: 'wrap',
+							default: true,
+						},
+					],
+					callback: (evt): void => {
+						const latest = client.latest(entity.id)
+						const currentIdx = typeof latest?.effect === 'string' ? effects.indexOf(latest.effect) : -1
+						const isPrev = evt.options.direction === 'prev'
+						const wrap = Boolean(evt.options.wrap)
+						let nextIdx: number
+						if (currentIdx === -1) {
+							nextIdx = isPrev ? effects.length - 1 : 0
+						} else if (isPrev) {
+							nextIdx = wrap ? (currentIdx - 1 + effects.length) % effects.length : Math.max(0, currentIdx - 1)
+						} else {
+							nextIdx = wrap ? (currentIdx + 1) % effects.length : Math.min(effects.length - 1, currentIdx + 1)
+						}
+						client.command(entity.id, { state: true, effect: effects[nextIdx] })
 					},
 				}
 			}
@@ -446,8 +792,6 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 			}
 		}
 
-		const toPercent = (v: unknown): number => Math.round(Math.min(1, Math.max(0, Number(v ?? 0))) * 100)
-
 		if (whiteLights.length) {
 			feedbacks[FeedbackId.LightWhite] = {
 				type: 'value',
@@ -457,7 +801,7 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 				callback: (feedback): number => {
 					const event = client.latest(feedback.options.entity_id as string)
 					if (!event || !event.state || event.white === undefined) return 0
-					return toPercent(event.white)
+					return floatToPercent(event.white)
 				},
 			}
 		}
@@ -471,7 +815,7 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 				callback: (feedback): number => {
 					const event = client.latest(feedback.options.entity_id as string)
 					if (!event || !event.state || event.coldWhite === undefined) return 0
-					return toPercent(event.coldWhite)
+					return floatToPercent(event.coldWhite)
 				},
 			}
 
@@ -483,7 +827,7 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 				callback: (feedback): number => {
 					const event = client.latest(feedback.options.entity_id as string)
 					if (!event || !event.state || event.warmWhite === undefined) return 0
-					return toPercent(event.warmWhite)
+					return floatToPercent(event.warmWhite)
 				},
 			}
 		}
@@ -552,8 +896,7 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 					if (!event || !event.state) return '#000000'
 
 					const { r, g, b } = getEffectiveRgb255(event)
-					const toHex = (v: number): string => v.toString(16).padStart(2, '0')
-					return `#${toHex(r)}${toHex(g)}${toHex(b)}`
+					return rgbToHex(r, g, b)
 				},
 			}
 
@@ -636,6 +979,18 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 								},
 							],
 							up: [],
+							rotate_left: [
+								{
+									actionId: ActionId.LightBrightnessStep,
+									options: { entity_id: lightEntity.id, delta: -5, turnOffAtZero: true, transition: 0 },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: ActionId.LightBrightnessStep,
+									options: { entity_id: lightEntity.id, delta: 5, turnOffAtZero: true, transition: 0 },
+								},
+							],
 						},
 					],
 					localVariables: [
@@ -671,6 +1026,18 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 								},
 							],
 							up: [],
+							rotate_left: [
+								{
+									actionId: ActionId.LightBrightnessStep,
+									options: { entity_id: lightEntity.id, delta: -5, turnOffAtZero: true, transition: 0 },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: ActionId.LightBrightnessStep,
+									options: { entity_id: lightEntity.id, delta: 5, turnOffAtZero: true, transition: 0 },
+								},
+							],
 						},
 					],
 					localVariables: [
@@ -695,6 +1062,45 @@ export const LightAdapter: EntityAdapter<LightEntity> = {
 			// Color Temperature Presets
 			// ================================================================
 			if (supportsColorTemp(lightEntity)) {
+				const colorTempDisplayId = `preset_${varId}_color_temp`
+				presets[colorTempDisplayId] = makeLayeredIconPreset({
+					name: `${label} Color Temp`,
+					text: `${label}\n$(local:light_color_temp)K`,
+					icon: 'brightness-6',
+					steps: [
+						{
+							down: [
+								{
+									actionId: ActionId.LightState,
+									options: { entity_id: lightEntity.id, state: OnOffToggle.Toggle, transition: 0 },
+								},
+							],
+							up: [],
+							rotate_left: [
+								{
+									actionId: ActionId.LightColorTempStep,
+									options: { entity_id: lightEntity.id, unit: 'kelvin', delta: -200, transition: 0 },
+								},
+							],
+							rotate_right: [
+								{
+									actionId: ActionId.LightColorTempStep,
+									options: { entity_id: lightEntity.id, unit: 'kelvin', delta: 200, transition: 0 },
+								},
+							],
+						},
+					],
+					localVariables: [
+						{
+							variableType: 'feedback',
+							variableName: 'light_color_temp',
+							feedbackId: FeedbackId.LightColorTemp,
+							options: { entity_id: lightEntity.id, unit: 'kelvin' },
+						},
+					],
+				})
+				lightIds.push(colorTempDisplayId)
+
 				const minMireds = lightEntity.minMireds ?? 153
 				const maxMireds = lightEntity.maxMireds ?? 500
 				const clampMireds = (m: number): number => Math.round(Math.min(maxMireds, Math.max(minMireds, m)))

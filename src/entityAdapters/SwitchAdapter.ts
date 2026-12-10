@@ -2,9 +2,8 @@ import { CompanionActionDefinitions, CompanionFeedbackDefinitions, combineRgb } 
 import { SwitchEntity } from 'esphome-client'
 import { EsphomeWrapper } from '../esphomeWrapper.js'
 import { AdapterPresets, EntityAdapter, makePresetSection, makeSimplePreset } from './base.js'
-import { ActionId, FeedbackId, OnOffToggle } from '../util.js'
+import { ActionId, FeedbackId, OnOffToggle, entityVariableId } from '../util.js'
 import { EntityPicker, OnOffPicker, OnOffTogglePicker } from '../choices.js'
-import { entityVariableId } from '../variables.js'
 
 export const SwitchAdapter: EntityAdapter<SwitchEntity> = {
 	entityType: 'switch',
@@ -12,6 +11,14 @@ export const SwitchAdapter: EntityAdapter<SwitchEntity> = {
 	is: (instance: unknown): instance is SwitchEntity => {
 		return typeof instance === 'object' && instance !== null && (instance as any).type === 'switch'
 	},
+
+	createVariables: (entity) => ({
+		[entityVariableId(entity.id)]: { name: entity.name || entity.id },
+	}),
+
+	getVariableValues: (entity, event) => ({
+		[entityVariableId(entity.id)]: Boolean(event.state),
+	}),
 
 	getFeedbackIds: (): string[] => [FeedbackId.SwitchState],
 
